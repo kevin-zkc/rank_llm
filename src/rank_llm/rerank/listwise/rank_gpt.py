@@ -65,8 +65,8 @@ class SafeOpenai(ListwiseRankLLM):
         """
         if isinstance(keys, str):
             keys = [keys]
-        if not keys:
-            raise ValueError("Please provide OpenAI Keys.")
+        # if not keys:
+        #     raise ValueError("Please provide OpenAI Keys.")
 
         if prompt_mode and prompt_mode not in [
             PromptMode.RANK_GPT,
@@ -103,14 +103,15 @@ class SafeOpenai(ListwiseRankLLM):
         self._output_token_estimate = None
         self._keys = keys
         self._cur_key_id = key_start_id or 0
-        self._cur_key_id = self._cur_key_id % len(self._keys)
+        # self._cur_key_id = self._cur_key_id % len(self._keys)
         openai.proxy = proxy
-        openai.api_key = self._keys[self._cur_key_id]
+        # openai.api_key = self._keys[self._cur_key_id]
 
         if base_url:
             openai.base_url = base_url
 
         self.use_azure_ai = False
+        self._client = openai.OpenAI(api_key="EMPTY", base_url=base_url)
 
         if all([api_type, api_base, api_version]):
             # See https://learn.microsoft.com/en-US/azure/ai-services/openai/reference for list of supported versions
@@ -156,7 +157,9 @@ class SafeOpenai(ListwiseRankLLM):
     ) -> Union[str, Dict[str, Any]]:
         while True:
             try:
-                completion = openai.chat.completions.create(*args, **kwargs, timeout=30)
+                # print(f"{args}, {kwargs}")
+                completion = self._client.chat.completions.create(*args, **kwargs, timeout=30)
+                # print(f"completion: {completion}")
                 break
             except Exception as e:
                 print("Error in completion call")
@@ -167,8 +170,11 @@ class SafeOpenai(ListwiseRankLLM):
                 if "The response was filtered" in str(e):
                     print("The response was filtered")
                     return "ERROR::The response was filtered"
-                self._cur_key_id = (self._cur_key_id + 1) % len(self._keys)
-                openai.api_key = self._keys[self._cur_key_id]
+                if "Request timed out" in str(e):
+                    print("Request timed out")
+                    return "ERROR::Request timed out"
+                # self._cur_key_id = (self._cur_key_id + 1) % len(self._keys)
+                # openai.api_key = self._keys[self._cur_key_id]
                 time.sleep(0.1)
         if return_text:
             completion = completion.choices[0].message.content
@@ -184,7 +190,10 @@ class SafeOpenai(ListwiseRankLLM):
             messages=prompt,
             temperature=0,
             return_text=True,
-            **{model_key: self._model},
+            **{model_key: self._model, "extra_body": {
+                "reasoning_effort": "low",
+                # "chat_template_kwargs": {"enable_thinking": False}
+            }},
         )
         try:
             encoding = tiktoken.get_encoding(self._model)
